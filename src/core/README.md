@@ -1,12 +1,12 @@
 # USBPrint iOS - Core Engine (C)
 
 Portable C implementation of the USB transport + ESC/P-R raster
-encoder. Builds on macOS, Linux, and iOS (Dopamine, rootless).
+encoder. Builds on macOS, Linux, and iOS (roothide Bootstrap / Dopamine, rootless).
 
 ## Files
 
 - `usbprint.c` - single-file engine + CLI
-- `Makefile` - auto-detects host OS and Dopamine rootless paths
+- `Makefile` - auto-detects host OS and roothide / Dopamine rootless paths
 
 ## Build
 
@@ -21,7 +21,7 @@ make
 ./usbprint              # print test page
 ```
 
-## Test on iPhone (Dopamine)
+## Test on iPhone (roothide Bootstrap or Dopamine)
 
 ```bash
 scp -r . root@<iphone-ip>:/var/jb/root/usbprint-core

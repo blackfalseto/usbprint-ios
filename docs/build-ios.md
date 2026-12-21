@@ -1,13 +1,18 @@
-# Building and Running on iOS (Dopamine, rootless)
+# Building and Running on iOS (roothide Bootstrap, rootless)
 
 ## Prerequisites on the iPhone
 
-1. Jailbroken with Dopamine (iOS 15 - 16.7.x), rootless.
-2. Procursus bootstrap installed (comes with Dopamine).
-3. From Sileo / Zebra, install:
+1. Jailbroken with roothide Bootstrap (iOS 15 - 16.7.x), rootless.
+   - roothide uses the same rootless prefix `/var/jb` as Dopamine, so
+     all paths in this repo work unchanged.
+   - The jailbreak must be enabled (tweaks loaded) when you run the
+     binary - IOKit USB access goes through the bootstrap's hooks.
+2. Procursus bootstrap (comes with roothide).
+3. From Sileo / Zebra, install (from the **Procursus (roothide)** repo,
+   NOT the plain Procursus repo - they are not interchangeable):
    - `clang` (Procursus LLVM)
    - `make`
-   - `libusb` (package name: `libusb` or `libusb-1.0`)
+   - `libusb-1.0-0` and `libusb-1.0-0-dev`
    - `ldid` (for signing with entitlements)
 4. Lightning to USB camera adapter (Apple or certified third party).
 5. USB A-to-B cable for the printer.
@@ -58,9 +63,11 @@ Sign the binary:
 ldid -Sentitlements.plist ./usbprint
 ```
 
-Dopamine disables AMFI enforcement for entitlement checks on jailbroken
-devices, but keeping the entitlement is still required for IOKit to
-grant device access.
+roothide Bootstrap handles entitlement checks through its own hooks
+(`jbroot` path remapping + entitlement patching), so this plist is
+usually enough. If `libusb_open` still fails with "access denied",
+try adding the platform application entitlement to every library in
+the chain, or check that Bootstrap is fully loaded (all tweaks active).
 
 ## Running
 
@@ -70,11 +77,11 @@ grant device access.
 ```
 
 If `libusb_open` fails with "access denied", the entitlements are
-missing or Dopamine's tweaks are not fully loaded - respring and retry.
+missing or Bootstrap tweaks are not fully loaded - respring and retry.
 
 ## Rootless paths
 
-Dopamine (rootless) layout:
+roothide Bootstrap / Dopamine (rootless) layout:
 
 | Path | Contents |
 |---|---|

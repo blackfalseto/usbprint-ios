@@ -9,7 +9,7 @@ Supported printers: anything that speaks ESC/P-R (Epson L3210, L3110, L121, and 
 ## How it works
 
 ```
-iPhone (jailbroken, Dopamine)
+iPhone (jailbroken, roothide Bootstrap or Dopamine)
   |
   | Lightning -> USB OTG adapter -> USB cable
   v
@@ -43,7 +43,7 @@ Three layers, one repo:
 ## Requirements
 
 ### On the iPhone (target)
-- iOS 15-16.7.x, jailbroken with Dopamine (rootless) or palera1n
+- iOS 15-16.7.x, jailbroken with roothide Bootstrap (rootless), Dopamine (rootless), or palera1n
 - Procursus bootstrap with `clang`, `libusb`, `ldid`, `make`
 - Lightning USB camera adapter (OTG), USB A-to-B cable for the printer
 
@@ -111,4 +111,4 @@ MIT. See [LICENSE](LICENSE).
 
 - Epson for publishing the ESC/P-R reference
 - libusb project for the Darwin backend that makes userspace USB on iOS possible
-- The jailbreak community: checkra1n team, opa334 (Dopamine), Procursus Team
+- The jailbreak community: checkra1n team, opa334 (Dopamine), roothide team (roothide Bootstrap), Procursus Team
