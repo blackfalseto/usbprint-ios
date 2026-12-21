@@ -1,0 +1,10 @@
+# gitignore for usbprint-ios
+build/
+*.o
+*.a
+usbprint
+usbprintd
+.DS_Store
+theos/
+packages/
+*.deb
