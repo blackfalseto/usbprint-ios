@@ -10,8 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include <unistd.h>
-
+#include <time.h>
 #include <libusb-1.0/libusb.h>
 
 #define EPSON_VID 0x04B8
@@ -360,7 +359,8 @@ int main(int argc, char **argv)
         off += chunk;
         printf("  sent %zu/%zu\n", off, n);
         libusb_handle_events_completed(printer.ctx, NULL);
-        usleep(50000); // 50 ms between chunks
+        struct timespec ts = { 0, 50000000 }; // 50 ms
+        nanosleep(&ts, NULL);
     }
     printf("sent %zu bytes to printer\n", n);
 
