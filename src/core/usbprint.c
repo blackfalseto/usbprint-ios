@@ -245,12 +245,45 @@ int main(int argc, char **argv)
     if (printer_open(&printer) != 0)
         return 1;
 
+    // Read pending status from bulk IN first (clears any stale NAK state).
+    unsigned char status[64];
+    int got = 0;
+    libusb_bulk_transfer(printer.handle, printer.endpoint_in, status,
+                         sizeof(status), &got, 200);
+    if (got > 0)
+        printf("status: %d bytes read\n", got);
+
+    // Proper ESC/P-R job:
+    // 1. ESC @ - initialize
+    // 2. ESC ( R - select protocol (ESC/P-R)
+    // 3. ESC ( U - set unit (360 dpi)
+    // 4. GS ( L / GS ( V - page setup
+    // 5. GS v 0 - raster data
+    // 6. FF - print and eject
     unsigned char buf[4096];
     size_t n = 0;
 
+    // ESC @
     escpr_init(buf, &n);
-    escpr_page_length(buf, &n, 8);
+
+    // ESC ( R 8 0 0 0 0 1 0 R   - select ESC/P-R protocol
+    // pL pH = 8, then fn=0, m=0, b=0, t=1, v=0, R=0x52
+    buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'R';
+    buf[n++] = 8; buf[n++] = 0;
+    buf[n++] = 0; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
+    buf[n++] = 0; buf[n++] = 0; buf[n++] = 0x52;
+
+    // ESC ( U 5 0 90 0 1 - unit = 360 dpi
+    // pL pH = 5, fn=0x90, m=0, d=1
+    buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'U';
+    buf[n++] = 5; buf[n++] = 0;
+    buf[n++] = 0x90; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
+    buf[n++] = 0;
+
+    // Raster: 8 bytes wide, 8 rows tall, "T" shape
     escpr_raster_band(buf, &n, 8, 8, test_page_data);
+
+    // FF
     escpr_form_feed(buf, &n);
 
     if (printer_write(&printer, buf, n) != 0) {
