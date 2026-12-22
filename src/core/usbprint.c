@@ -192,11 +192,12 @@ int main(int argc, char **argv)
 
     if (printer_open(&g_printer) != 0) { fclose(f); return 1; }
 
-    // Send the job in 16KB chunks with small delays (matches how the
-    // Windows driver streams it).
-    unsigned char *chunk = malloc(16384);
+    // Send the job in 4KB chunks with generous delays, reading status
+    // from the IN endpoint between chunks to keep the printer's flow
+    // control happy (the Windows driver polls status constantly).
+    unsigned char *chunk = malloc(4096);
     size_t r, total = 0;
-    while ((r = fread(chunk, 1, 16384, f)) > 0) {
+    while ((r = fread(chunk, 1, 4096, f)) > 0) {
         if (printer_write(&g_printer, chunk, r) != 0) {
             fprintf(stderr, "failed at offset %zu\n", total);
             free(chunk);
@@ -205,8 +206,16 @@ int main(int argc, char **argv)
             return 1;
         }
         total += r;
-        struct timespec ts = { 0, 20000000 }; // 20 ms
+        // Read status (non-blocking-ish, 50ms timeout) - the Windows
+        // driver does ESC ! status polls between data chunks.
+        unsigned char st[16];
+        int got = 0;
+        libusb_bulk_transfer(g_printer.handle, g_printer.endpoint_in, st,
+                             sizeof(st), &got, 50);
+        struct timespec ts = { 0, 100000000 }; // 100 ms
         nanosleep(&ts, NULL);
+        if (total % 65536 == 0)
+            printf("  %zu / 443262\n", total);
     }
     free(chunk);
     fclose(f);
