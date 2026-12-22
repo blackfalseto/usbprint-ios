@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <unistd.h>
 
 #include <libusb-1.0/libusb.h>
 
@@ -346,9 +347,20 @@ int main(int argc, char **argv)
     size_t n = build_job(buf);
     printf("job size: %zu bytes\n", n);
 
-    if (printer_write(&printer, buf, n) != 0) {
-        printer_close(&printer);
-        return 1;
+    // Send job in segments with delays - Epson printers process remote-mode
+    // commands asynchronously and NAK subsequent data if sent too fast.
+    size_t off = 0;
+    while (off < n) {
+        size_t chunk = n - off;
+        if (chunk > 64) chunk = 64;
+        if (printer_write(&printer, buf + off, chunk) != 0) {
+            printer_close(&printer);
+            return 1;
+        }
+        off += chunk;
+        printf("  sent %zu/%zu\n", off, n);
+        libusb_handle_events_completed(printer.ctx, NULL);
+        usleep(50000); // 50 ms between chunks
     }
     printf("sent %zu bytes to printer\n", n);
 
