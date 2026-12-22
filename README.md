@@ -34,9 +34,12 @@ Three layers, one repo:
 ## Current status
 
 `[x]` Core repo skeleton and build system
-`[x]` ESC/P-R raster reference implementation (C, runs on macOS/Linux for development)
-`[x]` libusb device matching (VID 0x04B8 Epson, PID for L3210)
-`[ ]` iOS entitlements and provisioning for IOKit USB access
+`[x]` Epson L3210 detected over USB on iPhone 8 (roothide, PID 0x1188)
+`[x]` Entitlements solved: IOKit user-client access works via ldid + roothide
+`[x]` Engine links Epson's official libescpr2 (aarch64) for correct ESC/P-R2 jobs
+`[x]` Short commands delivered to printer (transport proven end-to-end)
+`[ ]` Full job accepted by printer (pending - L3210 currently in use)
+`[ ]` Raster image / PDF rendering
 `[ ]` iOS UI
 `[ ]` First successful page printed from iPhone 8
 
