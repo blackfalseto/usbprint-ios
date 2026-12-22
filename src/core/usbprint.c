@@ -175,47 +175,130 @@ int printer_write(printer_t *p, const unsigned char *data, size_t len)
     return 0;
 }
 
-// ---------- ESC/P-R command builders ----------
+// ---------- ESC/P-R (real) command builders ----------
 
-void escpr_init(unsigned char *buf, size_t *n)
+// Epson ESC/P-R uses a "remote mode" command system with named commands.
+// Class command framing: ESC <char> <paramLen:4 LE> <name:4> <params>
+// Remote command framing: <name:2> <paramLen:4 LE> <params>
+
+// Append 4-byte little-endian value.
+static void put32le(unsigned char *buf, size_t *n, uint32_t v)
 {
-    // ESC @ = initialize printer
+    buf[(*n)++] = v & 0xFF;
+    buf[(*n)++] = (v >> 8) & 0xFF;
+    buf[(*n)++] = (v >> 16) & 0xFF;
+    buf[(*n)++] = (v >> 24) & 0xFF;
+}
+
+// ESC @ - initialize printer (kept from classic ESC/P-R, valid in ESC/P-R too)
+static void escpr_init(unsigned char *buf, size_t *n)
+{
     buf[(*n)++] = 0x1B; buf[(*n)++] = '@';
 }
 
-// Set page length in dots (for L3210 at 360 dpi: 1 page ~ 360*11.7 dots tall)
-void escpr_page_length(unsigned char *buf, size_t *n, uint16_t dots)
+// EJL exit packet - Epson-specific, must be sent at job start.
+static void escpr_ejl_exit(unsigned char *buf, size_t *n)
 {
-    // ESC ( C  4  0  pL pH  -> set page length in dots
-    buf[(*n)++] = 0x1B; buf[(*n)++] = '('; buf[(*n)++] = 'C';
-    buf[(*n)++] = 4; buf[(*n)++] = 0;
-    buf[(*n)++] = dots & 0xFF;
-    buf[(*n)++] = (dots >> 8) & 0xFF;
-    buf[(*n)++] = 0; buf[(*n)++] = 0;
+    static const unsigned char ejl[] = {
+        0x00, 0x00, 0x00,
+        0x1B, 0x01,
+        '@', 'E', 'J', 'L', ' ', '1', '2', '8', '4', '.', '4', 0x0A,
+        '@', 'E', 'J', 'L', ' ', ' ', ' ', ' ', ' ', 0x0A
+    };
+    memcpy(buf + *n, ejl, sizeof(ejl));
+    *n += sizeof(ejl);
 }
 
-// Set raster graphics: 1-bit monochrome, one band of `height` rows.
-// width_bytes = number of bytes per row (1 byte = 8 pixels).
-// data is the raw bitmap, height * width_bytes bytes.
-// Reference: ESC/P-R Reference Manual, "GS v 0" command.
-void escpr_raster_band(unsigned char *buf, size_t *n,
-                       uint16_t width_bytes, uint16_t height,
-                       const unsigned char *data)
+// ESC ( R "REMOTE1" - enter remote config mode.
+static void escpr_remote_enter(unsigned char *buf, size_t *n)
 {
-    // GS v 0 m xL xH yL yH then data
-    buf[(*n)++] = 0x1D; buf[(*n)++] = 'v'; buf[(*n)++] = '0';
-    buf[(*n)++] = 0; // m = 0 normal (1 byte per pixel horizontal packing)
-    buf[(*n)++] = width_bytes & 0xFF;
-    buf[(*n)++] = (width_bytes >> 8) & 0xFF;
-    buf[(*n)++] = height & 0xFF;
-    buf[(*n)++] = (height >> 8) & 0xFF;
-    memcpy(buf + *n, data, (size_t)width_bytes * height);
-    *n += (size_t)width_bytes * height;
+    buf[(*n)++] = 0x1B; buf[(*n)++] = '('; buf[(*n)++] = 'R';
+    put32le(buf, n, 8); // paramLen = 8
+    memcpy(buf + *n, "REMOTE1", 7);
+    *n += 7;
 }
 
-void escpr_form_feed(unsigned char *buf, size_t *n)
+// ESC ( R "ESCPR" - select ESC/P-R raster mode.
+static void escpr_select_escpr(unsigned char *buf, size_t *n)
 {
-    buf[(*n)++] = 0x0C; // FF = print and eject page
+    buf[(*n)++] = 0x1B; buf[(*n)++] = '('; buf[(*n)++] = 'R';
+    put32le(buf, n, 6); // paramLen = 6
+    memcpy(buf + *n, "ESCPR", 5);
+    *n += 5;
+}
+
+// Exit remote mode.
+static void escpr_remote_exit(unsigned char *buf, size_t *n)
+{
+    buf[(*n)++] = 0x1B; buf[(*n)++] = 0x00; buf[(*n)++] = 0x00; buf[(*n)++] = 0x00;
+}
+
+// Remote JS - job start.
+static void escpr_remote_js(unsigned char *buf, size_t *n)
+{
+    memcpy(buf + *n, "JS", 2); *n += 2;
+    put32le(buf, n, 4);
+    buf[(*n)++] = 0; buf[(*n)++] = 0; buf[(*n)++] = 0; buf[(*n)++] = 0;
+}
+
+// Remote JH - job header (client tag).
+static void escpr_remote_jh(unsigned char *buf, size_t *n)
+{
+    memcpy(buf + *n, "JH", 2); *n += 2;
+    put32le(buf, n, 14); // paramLen = 14
+    buf[(*n)++] = 0; buf[(*n)++] = 0; buf[(*n)++] = 0; buf[(*n)++] = 0;
+    memcpy(buf + *n, "ESCPRlib", 8);
+    *n += 8;
+}
+
+// Remote PP - paper source (auto).
+static void escpr_remote_pp(unsigned char *buf, size_t *n)
+{
+    memcpy(buf + *n, "PP", 2); *n += 2;
+    put32le(buf, n, 3);
+    buf[(*n)++] = 0x01; buf[(*n)++] = 0xFF;
+}
+
+// ESC d "dsnd" - send one raster line (RGB, 3 bytes per pixel).
+// x_off, y_off in dots. data_size = number of RGB bytes (pixels*3).
+static void escpr_dsnd(unsigned char *buf, size_t *n,
+                       uint16_t x_off, uint16_t y_off,
+                       const unsigned char *rgb, uint16_t data_size)
+{
+    buf[(*n)++] = 0x1B; buf[(*n)++] = 'd';
+    put32le(buf, n, 4 + 4 + 4 + (uint32_t)data_size); // paramLen
+    memcpy(buf + *n, "dsnd", 4); *n += 4;
+    buf[(*n)++] = (x_off >> 8) & 0xFF; buf[(*n)++] = x_off & 0xFF; // BE
+    buf[(*n)++] = (y_off >> 8) & 0xFF; buf[(*n)++] = y_off & 0xFF; // BE
+    buf[(*n)++] = 0x00; // compression: none
+    buf[(*n)++] = (data_size >> 8) & 0xFF; buf[(*n)++] = data_size & 0xFF; // BE
+    memcpy(buf + *n, rgb, data_size);
+    *n += data_size;
+}
+
+// ESC p "sttp" - start page.
+static void escpr_sttp(unsigned char *buf, size_t *n)
+{
+    buf[(*n)++] = 0x1B; buf[(*n)++] = 'p';
+    put32le(buf, n, 4);
+    memcpy(buf + *n, "sttp", 4); *n += 4;
+}
+
+// ESC p "endp" - end page.
+static void escpr_endp(unsigned char *buf, size_t *n)
+{
+    buf[(*n)++] = 0x1B; buf[(*n)++] = 'p';
+    put32le(buf, n, 5);
+    memcpy(buf + *n, "endp", 4); *n += 4;
+    buf[(*n)++] = 0x00;
+}
+
+// ESC j "endj" - end job.
+static void escpr_endj(unsigned char *buf, size_t *n)
+{
+    buf[(*n)++] = 0x1B; buf[(*n)++] = 'j';
+    put32le(buf, n, 4);
+    memcpy(buf + *n, "endj", 4); *n += 4;
 }
 
 // ---------- diagnostics ----------
@@ -292,36 +375,36 @@ int main(int argc, char **argv)
     // 4. GS ( L / GS ( V - page setup
     // 5. GS v 0 - raster data
     // 6. FF - print and eject
-    unsigned char buf[4096];
+    unsigned char buf[8192];
     size_t n = 0;
 
     if (minimal) {
-        // Minimal test: just ESC @ + form feed. If the printer reacts
-        // (paper advances / head moves), transport is fine and the
-        // problem is in our raster command framing.
+        // Minimal test: EJL + ESC @ + start/end page (no raster).
+        escpr_ejl_exit(buf, &n);
         escpr_init(buf, &n);
-        escpr_form_feed(buf, &n);
+        escpr_sttp(buf, &n);
+        escpr_endp(buf, &n);
+        escpr_endj(buf, &n);
     } else {
-        // ESC @
-        escpr_init(buf, &n);
+        // Full ESC/P-R job:
+        escpr_ejl_exit(buf, &n);      // EJL exit packet
+        escpr_init(buf, &n);          // ESC @
+        escpr_remote_enter(buf, &n);  // ESC ( R "REMOTE1"
+        escpr_remote_js(buf, &n);     // JS job start
+        escpr_remote_jh(buf, &n);     // JH client tag
+        escpr_remote_pp(buf, &n);     // PP paper source auto
+        escpr_remote_exit(buf, &n);   // exit remote mode
+        escpr_select_escpr(buf, &n);  // ESC ( R "ESCPR"
+        escpr_sttp(buf, &n);          // start page
 
-        // ESC ( R 8 0 0 0 0 1 0 R   - select ESC/P-R protocol
-        buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'R';
-        buf[n++] = 8; buf[n++] = 0;
-        buf[n++] = 0; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
-        buf[n++] = 0; buf[n++] = 0; buf[n++] = 0x52;
+        // One raster line: 8 pixels of black (RGB 000000 x8 = 24 bytes).
+        // This is a single black line 8 pixels wide.
+        unsigned char rgb_line[24];
+        memset(rgb_line, 0, sizeof(rgb_line));
+        escpr_dsnd(buf, &n, 0, 0, rgb_line, sizeof(rgb_line));
 
-        // ESC ( U 5 0 90 0 1 - unit = 360 dpi
-        buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'U';
-        buf[n++] = 5; buf[n++] = 0;
-        buf[n++] = 0x90; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
-        buf[n++] = 0;
-
-        // Raster: 8 bytes wide, 8 rows tall, "T" shape
-        escpr_raster_band(buf, &n, 8, 8, test_page_data);
-
-        // FF
-        escpr_form_feed(buf, &n);
+        escpr_endp(buf, &n);          // end page
+        escpr_endj(buf, &n);          // end job
     }
 
     if (printer_write(&printer, buf, n) != 0) {
