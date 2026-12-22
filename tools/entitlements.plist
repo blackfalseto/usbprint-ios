@@ -13,6 +13,12 @@
     <array>
         <string>IOUSBHostDevice</string>
         <string>IOUSBHostInterface</string>
+        <string>IOUSBHostController</string>
+        <string>IOService</string>
+    </array>
+    <key>com.apple.security.exception.files.absolute-paths.read-write</key>
+    <array>
+        <string>/</string>
     </array>
 </dict>
 </plist>
