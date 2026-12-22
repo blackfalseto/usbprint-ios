@@ -58,7 +58,7 @@ int printer_open(printer_t *printer)
             continue;
 
         if (desc.bDeviceClass == USB_CLASS_PRINTER ||
-            (desc.idVendor == EPSON_VID && desc.idProduct == L3210_PID)) {
+            desc.idVendor == EPSON_VID) {
             found = list[i];
             break;
         }
@@ -214,6 +214,38 @@ int main(int argc, char **argv)
 
     if (argc > 1 && strcmp(argv[1], "--list") == 0) {
         // Simple: just call printer_open and report
+        if (printer_open(&printer) == 0) {
+            printf("printer present\n");
+            printer_close(&printer);
+        }
+        return 0;
+    }
+
+    if (printer_open(&printer) != 0)
+        return 1;
+
+    unsigned char buf[4096];
+    size_t n = 0;
+
+    escpr_init(buf, &n);
+    escpr_page_length(buf, &n, 8);
+    escpr_raster_band(buf, &n, 8, 8, test_page_data);
+    escpr_form_feed(buf, &n);
+
+    if (printer_write(&printer, buf, n) != 0) {
+        printer_close(&printer);
+        return 1;
+    }
+    printf("sent %zu bytes to printer\n", n);
+
+    printer_close(&printer);
+    return 0;
+}
+
+    printer_t printer;
+
+    if (argc > 1 && strcmp(argv[1], "--list") == 0) {
+        list_all_usb_devices();
         if (printer_open(&printer) == 0) {
             printf("printer present\n");
             printer_close(&printer);
