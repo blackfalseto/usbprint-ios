@@ -192,6 +192,36 @@ int main(int argc, char **argv)
 
     if (printer_open(&g_printer) != 0) { fclose(f); return 1; }
 
+    // Handshake: poll status with ESC ! until the printer responds with
+    // its ready status (02 02 01 00 in the Windows capture). This is what
+    // the driver does before sending any job data.
+    printf("handshake: polling status...\n");
+    int ready = 0;
+    for (int i = 0; i < 20 && !ready; i++) {
+        unsigned char esc_bang[2] = { 0x1B, 0x21 };
+        int sent = 0;
+        libusb_bulk_transfer(g_printer.handle, g_printer.endpoint_out,
+                             esc_bang, 2, &sent, 2000);
+        unsigned char st[16];
+        int got = 0;
+        libusb_bulk_transfer(g_printer.handle, g_printer.endpoint_in, st,
+                             sizeof(st), &got, 1000);
+        if (got >= 4 && st[0] == 0x02) {
+            printf("printer ready after %d polls: %02X %02X %02X %02X\n",
+                   i + 1, st[0], st[1], st[2], st[3]);
+            ready = 1;
+        } else if (got > 0) {
+            printf("poll %d: %d bytes:", i + 1, got);
+            for (int j = 0; j < got; j++)
+                printf(" %02X", st[j]);
+            printf("\n");
+        }
+        struct timespec ts = { 0, 200000000 }; // 200 ms
+        nanosleep(&ts, NULL);
+    }
+    if (!ready)
+        printf("warning: printer never signaled ready, trying anyway\n");
+
     // Send the job in 4KB chunks with generous delays, reading status
     // from the IN endpoint between chunks to keep the printer's flow
     // control happy (the Windows driver polls status constantly).
