@@ -16,7 +16,7 @@ echo ""
 echo "== Known Epson L-series PID mapping (add as you confirm) =="
 cat <<'EOF'
 VID 04B8 (Seiko Epson)
-  L3210  -> PID 1204  (TODO: confirm with --list on real device)
+  L3210  -> PID 1188  (confirmed on real device)
   L3110  -> PID ?
   L121   -> PID ?
   L120   -> PID ?
