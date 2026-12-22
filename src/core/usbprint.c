@@ -1,11 +1,12 @@
 // usbprint core - ESC/P-R printer engine
-// Portable C, compiles on macOS / Linux / iOS (jailbroken, rootless via Dopamine).
+// Portable C, compiles on macOS / Linux / iOS (jailbroken, rootless via roothide/Dopamine).
 //
 // Build:
-//   make            -> libusbprint.a + usbprint CLI
+//   make            -> usbprint CLI
 //
-// On iOS with Dopamine, libusb is at /var/jb/usr/lib/libusb-1.0.0.dylib
-// and headers at /var/jb/usr/include/libusb-1.0/ - see Makefile for flags.
+// On iOS with roothide, link statically against libusb (one line):
+//   cc -O2 -Wall -Wextra -std=c11 -I/usr/include/libusb-1.0 -o usbprint usbprint.c /usr/lib/libusb-1.0.a -framework IOKit -framework CoreFoundation -framework Security -lobjc
+//   ldid -S../../tools/entitlements.plist ./usbprint
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +31,8 @@ typedef struct {
 
 // ---------- device discovery ----------
 
-// Find the first USB device that is class 7 (printer) or matches a known
-// Epson PID. Fills *printer on success, returns 0. Returns -1 on error.
+// Find the first USB device that is class 7 (printer) or matches the
+// Epson vendor ID. Fills *printer on success, returns 0. Returns -1 on error.
 int printer_open(printer_t *printer)
 {
     memset(printer, 0, sizeof(*printer));
@@ -159,7 +160,6 @@ void escpr_init(unsigned char *buf, size_t *n)
 // Set page length in dots (for L3210 at 360 dpi: 1 page ~ 360*11.7 dots tall)
 void escpr_page_length(unsigned char *buf, size_t *n, uint16_t dots)
 {
-    // GS ( L 2 \0 0 0 0  ... actually for page length we use ESC ( C
     // ESC ( C  4  0  pL pH  -> set page length in dots
     buf[(*n)++] = 0x1B; buf[(*n)++] = '('; buf[(*n)++] = 'C';
     buf[(*n)++] = 4; buf[(*n)++] = 0;
@@ -176,7 +176,6 @@ void escpr_raster_band(unsigned char *buf, size_t *n,
                        uint16_t width_bytes, uint16_t height,
                        const unsigned char *data)
 {
-    size_t start = *n;
     // GS v 0 m xL xH yL yH then data
     buf[(*n)++] = 0x1D; buf[(*n)++] = 'v'; buf[(*n)++] = '0';
     buf[(*n)++] = 0; // m = 0 normal (1 byte per pixel horizontal packing)
@@ -186,12 +185,34 @@ void escpr_raster_band(unsigned char *buf, size_t *n,
     buf[(*n)++] = (height >> 8) & 0xFF;
     memcpy(buf + *n, data, (size_t)width_bytes * height);
     *n += (size_t)width_bytes * height;
-    (void)start;
 }
 
 void escpr_form_feed(unsigned char *buf, size_t *n)
 {
     buf[(*n)++] = 0x0C; // FF = print and eject page
+}
+
+// ---------- diagnostics ----------
+
+static void list_all_usb_devices(void)
+{
+    libusb_context *ctx = NULL;
+    if (libusb_init(&ctx) < 0) {
+        fprintf(stderr, "libusb_init failed\n");
+        return;
+    }
+    libusb_device **list = NULL;
+    ssize_t count = libusb_get_device_list(ctx, &list);
+    printf("USB devices visible to libusb: %zd\n", count);
+    for (ssize_t i = 0; i < count; i++) {
+        struct libusb_device_descriptor desc;
+        if (libusb_get_device_descriptor(list[i], &desc) == 0) {
+            printf("  [%zd] VID=%04x PID=%04x class=%02x\n",
+                   i, desc.idVendor, desc.idProduct, desc.bDeviceClass);
+        }
+    }
+    if (list) libusb_free_device_list(list, 1);
+    libusb_exit(ctx);
 }
 
 // ---------- CLI ----------
@@ -210,38 +231,6 @@ static const unsigned char test_page_data[] = {
 
 int main(int argc, char **argv)
 {
-    printer_t printer;
-
-    if (argc > 1 && strcmp(argv[1], "--list") == 0) {
-        // Simple: just call printer_open and report
-        if (printer_open(&printer) == 0) {
-            printf("printer present\n");
-            printer_close(&printer);
-        }
-        return 0;
-    }
-
-    if (printer_open(&printer) != 0)
-        return 1;
-
-    unsigned char buf[4096];
-    size_t n = 0;
-
-    escpr_init(buf, &n);
-    escpr_page_length(buf, &n, 8);
-    escpr_raster_band(buf, &n, 8, 8, test_page_data);
-    escpr_form_feed(buf, &n);
-
-    if (printer_write(&printer, buf, n) != 0) {
-        printer_close(&printer);
-        return 1;
-    }
-    printf("sent %zu bytes to printer\n", n);
-
-    printer_close(&printer);
-    return 0;
-}
-
     printer_t printer;
 
     if (argc > 1 && strcmp(argv[1], "--list") == 0) {
