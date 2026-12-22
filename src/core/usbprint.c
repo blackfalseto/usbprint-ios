@@ -159,6 +159,27 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    // --send <file>: read a pre-generated job file and send it via USB.
+    if (argc > 2 && strcmp(argv[1], "--send") == 0) {
+        FILE *f = fopen(argv[2], "rb");
+        if (!f) { perror("fopen"); return 1; }
+        if (printer_open(&g_printer) != 0) return 1;
+        unsigned char chunk[4096];
+        size_t r, total = 0;
+        while ((r = fread(chunk, 1, sizeof(chunk), f)) > 0) {
+            if (printer_write(&g_printer, chunk, r) != 0) {
+                fclose(f);
+                printer_close(&g_printer);
+                return 1;
+            }
+            total += r;
+        }
+        fclose(f);
+        printf("sent %zu bytes from %s\n", total, argv[2]);
+        printer_close(&g_printer);
+        return 0;
+    }
+
     if (printer_open(&g_printer) != 0)
         return 1;
 
