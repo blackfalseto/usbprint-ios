@@ -268,6 +268,8 @@ int main(int argc, char **argv)
         return 0;
     }
 
+    int minimal = (argc > 1 && strcmp(argv[1], "--min") == 0);
+
     if (printer_open(&printer) != 0)
         return 1;
 
@@ -293,28 +295,34 @@ int main(int argc, char **argv)
     unsigned char buf[4096];
     size_t n = 0;
 
-    // ESC @
-    escpr_init(buf, &n);
+    if (minimal) {
+        // Minimal test: just ESC @ + form feed. If the printer reacts
+        // (paper advances / head moves), transport is fine and the
+        // problem is in our raster command framing.
+        escpr_init(buf, &n);
+        escpr_form_feed(buf, &n);
+    } else {
+        // ESC @
+        escpr_init(buf, &n);
 
-    // ESC ( R 8 0 0 0 0 1 0 R   - select ESC/P-R protocol
-    // pL pH = 8, then fn=0, m=0, b=0, t=1, v=0, R=0x52
-    buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'R';
-    buf[n++] = 8; buf[n++] = 0;
-    buf[n++] = 0; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
-    buf[n++] = 0; buf[n++] = 0; buf[n++] = 0x52;
+        // ESC ( R 8 0 0 0 0 1 0 R   - select ESC/P-R protocol
+        buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'R';
+        buf[n++] = 8; buf[n++] = 0;
+        buf[n++] = 0; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
+        buf[n++] = 0; buf[n++] = 0; buf[n++] = 0x52;
 
-    // ESC ( U 5 0 90 0 1 - unit = 360 dpi
-    // pL pH = 5, fn=0x90, m=0, d=1
-    buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'U';
-    buf[n++] = 5; buf[n++] = 0;
-    buf[n++] = 0x90; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
-    buf[n++] = 0;
+        // ESC ( U 5 0 90 0 1 - unit = 360 dpi
+        buf[n++] = 0x1B; buf[n++] = '('; buf[n++] = 'U';
+        buf[n++] = 5; buf[n++] = 0;
+        buf[n++] = 0x90; buf[n++] = 0; buf[n++] = 0; buf[n++] = 1;
+        buf[n++] = 0;
 
-    // Raster: 8 bytes wide, 8 rows tall, "T" shape
-    escpr_raster_band(buf, &n, 8, 8, test_page_data);
+        // Raster: 8 bytes wide, 8 rows tall, "T" shape
+        escpr_raster_band(buf, &n, 8, 8, test_page_data);
 
-    // FF
-    escpr_form_feed(buf, &n);
+        // FF
+        escpr_form_feed(buf, &n);
+    }
 
     if (printer_write(&printer, buf, n) != 0) {
         // Retry once with longer timeout - printer may just be busy.
