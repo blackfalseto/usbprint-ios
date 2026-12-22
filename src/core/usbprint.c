@@ -402,9 +402,19 @@ int main(int argc, char **argv)
     size_t n = build_job(buf);
     printf("job size: %zu bytes\n", n);
 
-    if (printer_write(&g_printer, buf, n) != 0) {
-        printer_close(&g_printer);
-        return 1;
+    // Send in 64-byte chunks with 50ms delays - Epson printers NAK a
+    // large single transfer but accept the same data in small chunks.
+    size_t off = 0;
+    while (off < n) {
+        size_t chunk = n - off;
+        if (chunk > 64) chunk = 64;
+        if (printer_write(&g_printer, buf + off, chunk) != 0) {
+            printer_close(&g_printer);
+            return 1;
+        }
+        off += chunk;
+        struct timespec ts = { 0, 50000000 }; // 50 ms
+        nanosleep(&ts, NULL);
     }
     printf("sent %zu bytes to printer\n", n);
 
