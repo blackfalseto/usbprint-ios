@@ -94,10 +94,36 @@ int printer_open(printer_t *printer)
     }
     printer->interface = 0;
 
+    // List available alt-settings of interface 0 for diagnostics.
+    // (cfg/iface declared below with the endpoint walk)
+    // Printer class-specific request GET_PORT_STATUS (bRequest=0x01).
+    // Returns 1 byte: bit5=paper empty, bit3=select, bit0=not error.
+    unsigned char port_status = 0;
+    int rc = libusb_control_transfer(printer->handle,
+                                     0xA1,        // class IN interface
+                                     0x01,        // GET_PORT_STATUS
+                                     0, 0,
+                                     &port_status, 1, 2000);
+    if (rc == 1)
+        printf("port status: 0x%02X (paper_empty=%d selected=%d error=%d)\n",
+               port_status,
+               (port_status >> 5) & 1,
+               (port_status >> 3) & 1,
+               !(port_status & 1));
+    else
+        printf("GET_PORT_STATUS failed: %d\n", rc);
+
     // Walk endpoints of interface 0: bulk OUT = writing, bulk IN = status.
     struct libusb_config_descriptor *cfg;
     libusb_get_active_config_descriptor(found, &cfg);
     const struct libusb_interface *iface = &cfg->interface[0];
+    printf("interface 0 altsettings: %d\n", iface->num_altsetting);
+    for (int a = 0; a < iface->num_altsetting; a++) {
+        const struct libusb_interface_descriptor *d = &iface->altsetting[a];
+        printf("  alt %d: class=%d subclass=%d proto=%d endpoints=%d\n",
+               a, d->bInterfaceClass, d->bInterfaceSubClass,
+               d->bInterfaceProtocol, d->bNumEndpoints);
+    }
     for (int a = 0; a < iface->num_altsetting; a++) {
         const struct libusb_interface_descriptor *d = &iface->altsetting[a];
         for (int e = 0; e < d->bNumEndpoints; e++) {
