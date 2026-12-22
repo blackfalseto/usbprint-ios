@@ -250,8 +250,12 @@ int main(int argc, char **argv)
     int got = 0;
     libusb_bulk_transfer(printer.handle, printer.endpoint_in, status,
                          sizeof(status), &got, 200);
-    if (got > 0)
-        printf("status: %d bytes read\n", got);
+    if (got > 0) {
+        printf("status: %d bytes:", got);
+        for (int i = 0; i < got; i++)
+            printf(" %02X", status[i]);
+        printf("\n");
+    }
 
     // Proper ESC/P-R job:
     // 1. ESC @ - initialize
@@ -287,8 +291,17 @@ int main(int argc, char **argv)
     escpr_form_feed(buf, &n);
 
     if (printer_write(&printer, buf, n) != 0) {
-        printer_close(&printer);
-        return 1;
+        // Retry once with longer timeout - printer may just be busy.
+        fprintf(stderr, "first write timed out, retrying with 15s timeout...\n");
+        int transferred = 0;
+        int r = libusb_bulk_transfer(printer.handle, printer.endpoint_out,
+                                     buf, (int)n, &transferred, 15000);
+        if (r != 0) {
+            fprintf(stderr, "retry failed: %s\n", libusb_error_name(r));
+            printer_close(&printer);
+            return 1;
+        }
+        printf("retry sent %d bytes\n", transferred);
     }
     printf("sent %zu bytes to printer\n", n);
 
