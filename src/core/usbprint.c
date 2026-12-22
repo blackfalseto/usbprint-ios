@@ -146,6 +146,23 @@ void printer_close(printer_t *printer)
     printer->ctx = NULL;
 }
 
+int printer_write(printer_t *p, const unsigned char *data, size_t len)
+{
+    int transferred = 0;
+    while (len > 0) {
+        int r = libusb_bulk_transfer(p->handle, p->endpoint_out,
+                                     (unsigned char *)data, (int)len,
+                                     &transferred, 8000);
+        if (r != 0) {
+            fprintf(stderr, "bulk_transfer failed: %s\n", libusb_error_name(r));
+            return -1;
+        }
+        data += transferred;
+        len -= (size_t)transferred;
+    }
+    return 0;
+}
+
 // ---------- CLI ----------
 
 int main(int argc, char **argv)
