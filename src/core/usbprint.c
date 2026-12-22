@@ -17,7 +17,7 @@
 
 // Epson vendor ID and known product IDs for L-series ink tank printers.
 #define EPSON_VID 0x04B8
-#define L3210_PID 0x1204 // TODO: confirm with `usbprint --list`; add siblings
+#define L3210_PID 0x1188 // confirmed on real Epson L3210 (iPhone, roothide)
 
 #define USB_CLASS_PRINTER 7
 
