@@ -192,6 +192,23 @@ int main(int argc, char **argv)
 
     if (printer_open(&g_printer) != 0) { fclose(f); return 1; }
 
+    // Read IEEE 1284 Device ID (what the Windows driver and NokoPrint do
+    // first). bmRequestType=0xA1, bRequest=0x00 (GET_DEVICEID), wIndex =
+    // (interface << 8) | altsetting. Response: 2-byte BE length + ID string.
+    {
+        unsigned char devid[512];
+        int rc = libusb_control_transfer(g_printer.handle,
+                                         0xA1, 0x00, 0, 0,
+                                         devid, sizeof(devid), 2000);
+        if (rc > 2) {
+            int len = (devid[0] << 8) | devid[1];
+            if (len > rc - 2) len = rc - 2;
+            printf("device id (%d bytes): %.*s\n", len, len, (char *)devid + 2);
+        } else {
+            printf("GET_DEVICEID failed: %d\n", rc);
+        }
+    }
+
     // Handshake: poll status with ESC ! until the printer responds with
     // its ready status (02 02 01 00 in the Windows capture). This is what
     // the driver does before sending any job data.
