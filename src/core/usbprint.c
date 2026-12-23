@@ -146,23 +146,14 @@ int printer_write(printer_t *p, const unsigned char *data, size_t len)
 {
     int transferred = 0;
     while (len > 0) {
-        int type = p->out_is_interrupt
-                       ? LIBUSB_TRANSFER_TYPE_INTERRUPT
-                       : LIBUSB_TRANSFER_TYPE_BULK;
-        (void)type;
-        int r = libusb_interrupt_transfer(p->handle, p->endpoint_out,
-                                          (unsigned char *)data, (int)len,
-                                          &transferred, 8000);
-        if (r != 0) {
-            // Retry as bulk in case the endpoint type is misdetected.
-            r = libusb_bulk_transfer(p->handle, p->endpoint_out,
+        // 30s timeout - the printer can take a long time to process a
+        // page-length block before accepting more data.
+        int r = libusb_bulk_transfer(p->handle, p->endpoint_out,
                                      (unsigned char *)data, (int)len,
-                                     &transferred, 8000);
-            if (r != 0) {
-                fprintf(stderr, "write failed (int+bulk): %s\n",
-                        libusb_error_name(r));
-                return -1;
-            }
+                                     &transferred, 30000);
+        if (r != 0) {
+            fprintf(stderr, "bulk_transfer failed: %s\n", libusb_error_name(r));
+            return -1;
         }
         data += transferred;
         len -= (size_t)transferred;
@@ -259,7 +250,7 @@ int main(int argc, char **argv)
         int got = 0;
         libusb_bulk_transfer(g_printer.handle, g_printer.endpoint_in, st,
                              sizeof(st), &got, 50);
-        struct timespec ts = { 0, 100000000 }; // 100 ms
+        struct timespec ts = { 0, 500000000 }; // 500 ms
         nanosleep(&ts, NULL);
         if (total % 65536 == 0)
             printf("  %zu / 443262\n", total);
